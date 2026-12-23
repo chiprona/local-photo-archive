@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-photo-archive"
+version = "0.1.0"
+description = "Local, content-aware photo archive workflow"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+photo-archive = "photo_archive.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

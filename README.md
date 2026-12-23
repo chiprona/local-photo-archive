@@ -1,242 +1,161 @@
-# Local Photo Archive Automation
+# Local Photo Archive
 
-A privacy-conscious, Python-based workflow for maintaining an independent, long-term photographic archive from Apple Photos on macOS.
+**Privacy-conscious photo archiving with Python, SQLite and SHA-256 integrity verification.**
 
-The project combines incremental media processing, content-based deduplication, file-integrity verification, a persistent SQLite ledger and a manually initiated monthly backup routine. It was designed, implemented and tested against a real photography archive containing more than 58,000 existing files.
+A user-initiated monthly workflow for maintaining an independent, chronological photo archive from Apple Photos on macOS. It retains original file formats, recognises identical content regardless of filename, and remembers archived or deliberately excluded content.
 
-> **Project status:** Working personal implementation; initial reconciliation and archive migration completed. The monthly preview and intentional-exclusion logic passed real-data testing. The first complete scheduled-period monthly run is still to be validated. This case study is documentation-only; a portable, sanitised source-code release is a separate next step.
+> **Status: v0.1.0 — portable prototype.** The original personal implementation successfully migrated 6,001 files and passed a subsequent real-data monthly preview. This repository contains a separate, configuration-based implementation of the same approach. Its 17 synthetic tests pass; the portable application's live macOS/OSXPhotos integration and full monthly lifecycle still need validation. Do not replace an existing working archive system or history database with this prototype.
 
-## 1. Problem and objectives
+## Case study
 
-A historical photography collection organised into year/month folders needed to be updated from a newer Apple Photos library. Manual exports had become irregular, and the collection contained potentially duplicated photographs, videos, edited versions and Live Photo components.
+The project originated in a real photography archive of more than 58,000 files.
 
-The solution needed to:
+| Initial migration | Result |
+|---|---:|
+| Existing archive files indexed | 58,098 |
+| Exported files assessed | 6,030 |
+| New copies checksum-verified | 6,001 |
+| Exact duplicate source files skipped | 29 |
+| New archive data | 22.38 GB |
+| Intentional removals recorded | 11 |
 
-- Preserve original media formats, quality and embedded metadata.
-- Maintain chronological folders and deterministic capture-date filenames.
-- Detect byte-identical files regardless of their existing names or locations.
-- Avoid overwriting or deleting existing archive files.
-- Verify every new copy by reading it back and comparing a SHA-256 checksum.
-- Remember previously archived content, including deliberately excluded items.
-- Process only completed calendar months and catch up when a backup is missed.
-- Minimise local staging storage and avoid unnecessary background-process permissions.
+These are results from the original personal implementation, not performance benchmarks for this portable version.
 
-## 2. Technology stack
+See the [original project report](docs/case-study.md) for the architecture, validation, operational routine and design decisions.
 
-| Component | Role |
-|---|---|
-| Python | Orchestration, validation, reconciliation and verified file copying |
-| OSXPhotos | Access to the local Apple Photos library and original-media export |
-| SQLite | Persistent archive history, file locations, exclusions, batches and completion records |
-| SHA-256 | Exact-content deduplication and post-copy integrity verification |
-| CSV and JSON | Reconciliation reports, copy logs and latest workflow status |
-| macOS Terminal | User-initiated execution of the backup workflow |
-| External storage | Independent archive and verified database snapshots |
-
-The implementation uses Python's standard library for its own processing logic. OSXPhotos is an external dependency installed in an isolated Python environment.
-
-## 3. System architecture
+## How it works
 
 ```mermaid
 flowchart TD
-    A["Apple Photos library"] --> B["OSXPhotos: export capture month"]
-    B --> C["Temporary local staging"]
-    C --> D["SHA-256 reconciliation"]
-    E["SQLite archive history"] --> D
-    F["Existing external archive"] --> D
-    D --> G{"Content classification"}
-    G -->|"New content"| H["Exclusive copy + read-back verification"]
-    G -->|"Already archived / excluded"| I["Skip and record decision"]
-    G -->|"Previously archived but missing"| J["Flag for review; do not restore"]
-    H --> K["Update archive ledger"]
-    I --> K
-    J --> K
-    K --> L["Verify SQLite snapshot on external drive"]
-    L --> M["Move verified staging to Trash"]
-    K --> N["Reports and status"]
+    A[Apple Photos] --> B[OSXPhotos monthly export]
+    B --> C[Local staging and SHA-256 plan]
+    D[Existing archive] --> C
+    E[SQLite history] --> C
+    C --> F{Decision}
+    F -->|New or collision| G[Exclusive copy and verify]
+    F -->|Duplicate| H[Record or skip]
+    F -->|Excluded or missing from history| I[Skip and report]
+    G --> J[Update ledger]
+    H --> J
+    I --> J
+    J --> K[Verified external database snapshot]
 ```
 
-All media processing is local. The workflow does not send photographs or archive metadata to an additional cloud service. The source Apple Photos library may itself be synchronised with iCloud.
+- **Chronological organisation:** `YYYY/YYYY-MM/YYYY-MM-DD HH-MM-SS.ext`.
+- **Original formats:** media is exported through OSXPhotos without an explicit format conversion.
+- **Exact deduplication:** size-based candidate lookup followed by SHA-256 equality, not visual similarity detection.
+- **Non-destructive copying:** new files use exclusive creation; the application does not overwrite or delete existing media.
+- **Curated archives:** a known hash missing from its recorded location is reported, not automatically restored. Explicitly excluded hashes are skipped.
+- **Closed-month catch-up:** pending months are processed in sequence, excluding the current calendar month.
+- **Verified history:** a persistent SQLite ledger and separately named external snapshots support recovery.
+- **Manual initiation:** users connect their designated drive and run the tool. There is no background job or notification service in this portable prototype.
 
-## 4. File organisation
-
-Media is organised by capture date, independent of the date on which a backup is run.
-
-Example layout using illustrative filenames:
+## Source layout
 
 ```text
-Photos/
-├── 2026/
-│   ├── 2026-11/
-│   │   └── 2026-11-18 14-32-05.HEIC
-│   └── 2026-12/
-│       ├── 2026-12-05 09-15-42.HEIC
-│       ├── 2026-12-05 09-15-42.MOV
-│       └── 2026-12-05 09-15-42 (1).HEIC
-└── 2027/
-    └── 2027-01/
+src/photo_archive/
+    __init__.py
+    __main__.py       # CLI, configuration, drive checks and OSXPhotos export
+    core.py           # File reconciliation, verified copies and SQLite
+tests/test_archive.py # Synthetic tests
+examples/config.example.json
+docs/case-study.md
+pyproject.toml
+requirements.txt
+.gitignore
 ```
 
-The naming template is `YYYY-MM-DD HH-MM-SS.ext`. Different files with the same timestamp are retained, and filename collisions receive a numerical suffix. Live Photo video components and edited variants may therefore accompany the original still image. Files are not converted to JPEG merely for uniformity.
+## Getting started — isolated evaluation only
 
-## 5. Reconciliation and integrity design
+**Do not use the same archive folder, workspace or ledger as an existing installation.** Begin with a separate non-critical test volume or test archive folder and a small set of non-sensitive media. This portable schema does not import the original personal implementation's ledger, closed months or exclusions.
 
-### Content-based comparison
+Requirements:
 
-The existing archive is indexed by file size. SHA-256 checksums are then used to confirm content identity for candidate matches. This avoids unnecessarily hashing every historical file while still detecting duplicates across different names and folders.
+- macOS with Apple Photos and local originals available (not just iCloud thumbnails).
+- Python 3.9 or later.
+- OSXPhotos executable accessible via PATH (or a full executable path in configuration). The original implementation used version 0.78.3; that version is the initial integration target.
+- Permission for the logged-in user to access the Photos library and test drive. Do not bypass macOS privacy controls or grant background processes unnecessary access.
+- A mounted external volume with a pre-existing, dedicated test archive folder.
 
-The following decisions are represented in the workflow:
+The core Python application has no third-party package dependencies. Install the external CLI separately if needed, using an existing isolated tool manager such as `uv`:
 
-| Decision | Treatment |
-|---|---|
-| New content | Copy, then verify the destination checksum |
-| Identical existing content | Preserve the existing file; do not create another copy |
-| Identical staged content | Keep one verified archive copy |
-| Same filename, different content | Generate a unique destination name |
-| Same capture time, different content | Preserve both files |
-| Deliberately excluded content | Skip according to persistent history |
-| Previously archived but missing content | Flag for review; do not automatically restore |
-| Failed or incomplete copy | Stop and retain staging for investigation or retry |
-
-Copying uses exclusive file creation rather than replacing an existing destination. Source checksums are checked against the reconciliation plan; copied bytes are read back and verified. Existing archive files are not automatically deleted, renamed or overwritten.
-
-**Deduplication scope:** SHA-256 identifies byte-for-byte identical files. It does not identify visually similar photographs recompressed into different formats or edited versions that have different binary contents.
-
-### Persistent history
-
-The SQLite database separates content identity from physical archive location.
-
-| Table | Responsibility |
-|---|---|
-| `archived_content` | Unique content hashes, sizes, capture time, verification and exclusion state |
-| `archive_locations` | Known archive paths and verification evidence |
-| `batches` | Completed processing and audit batches |
-| `batch_files` | Source-to-archive mapping and decision for each batch file |
-| `completed_months` | Calendar months already archived |
-| `meta` | Schema version and archive policy |
-
-The ledger makes the workflow suitable for a curated archive rather than a synchronised mirror. If an archived photograph is intentionally removed, its content identity remains recorded and it is not automatically reintroduced. An absent previously verified location can be reported without assuming the absence is accidental.
-
-Database snapshots are stored separately from media on the external archive drive and checksum-verified.
-
-## 6. Resilience and storage management
-
-The workflow checks the identity of the external volume rather than relying solely on its display name. It uses a local process lock to prevent overlapping backup runs.
-
-Monthly staging is retained if an export, verification or database snapshot fails. After a successful month is recorded and the database snapshot is verified, the corresponding staging folder is moved to the local Trash. This retains a reversible recovery opportunity; the user must empty the relevant Trash contents to reclaim physical disk space.
-
-A reconciliation report is prepared before the initial migration. A small real-data copy test was performed before the full migration batch was applied.
-
-## 7. Implementation components
-
-The personal implementation contains the following components:
-
-| Component | Responsibility |
-|---|---|
-| `photo_archive_reconcile.py` | Initial read-only reconciliation and audit report |
-| `photo_archive_apply.py` | Verified application of a reconciliation plan, with resumable copy behaviour |
-| `photo_archive_history.py` | Bootstrap the persistent ledger from verified copy and reconciliation evidence |
-| `photo_archive_monthly.py` | Database-aware monthly export, classification, copy, verification and history update |
-| One-click Terminal launcher | Initiate a monthly run as the logged-in user |
-| Experimental scheduling component | Assess background execution and permission requirements; not enabled |
-
-An earlier full-reconciliation orchestration script was superseded by the ledger-based monthly workflow.
-
-### Operating routine
-
-1. Receive a recurring monthly reminder.
-2. Connect the designated external archive drive.
-3. Launch the monthly workflow.
-4. Review the result and any missing-file report.
-5. Safely eject the drive and remove verified temporary staging from Trash when appropriate.
-
-The monthly workflow processes pending, completed calendar months. An open current month is not closed prematurely. If one or more monthly runs are missed, the next run catches up on uncompleted months.
-
-For reference, the personal installation exposes the following two modes:
-
-```bash
-python3 photo_archive_monthly.py --preview-current
-python3 photo_archive_monthly.py --run --notify
+```sh
+uv tool install osxphotos==0.78.3
+osxphotos --version
 ```
 
-The first is a preview without archive copying; the second runs the pending-month workflow. These commands illustrate the implemented interface, not installation instructions for a released package.
+From the repository root:
 
-## 8. Validation results
-
-The following anonymised results are from an actual personal-archive migration and a monthly preview, not synthetic benchmarks.
-
-| Validation stage | Observed result |
-|---|---:|
-| Existing archive files indexed | 58,098 |
-| Initial exported files assessed | 6,030 |
-| New archive files copied and checksum-verified | 6,001 |
-| Exact duplicate source files skipped | 29 |
-| New archive data | 22.38 GB |
-| Initial copy-test batch | 10/10 verified |
-| Remaining copy batch | 5,991/5,991 verified |
-| Remaining copy-plan files after migration | 0 |
-| Unique content checksums recorded | 6,005 |
-| Verified archive locations after intentional removals | 5,994 |
-| Confirmed exclusions recorded | 11 |
-| Historical monthly periods recorded as completed | 30 |
-
-The most recent current-month preview selected 48 photo assets and exported 53 individual media files. It correctly classified 42 as already archived and 11 as deliberately excluded, with no new files, missing exports or export errors.
-
-The history database and a separate external-drive snapshot were successfully created and verified. Temporary initial exports were moved to Trash only after verification.
-
-Additional synthetic tests exercised exact duplicates, same-name collisions, missing-content handling, exclusion provenance, idempotent resume, exclusive destination creation, database integrity and snapshot verification. These were targeted implementation tests, not a published automated test suite.
-
-## 9. Security and design trade-offs
-
-A scheduled background execution test using macOS `launchd` was blocked by the operating system's privacy controls when accessing the external archive. Rather than grant a general-purpose background Python interpreter broad additional disk permissions, the final design uses a monthly reminder and a one-click Terminal launcher.
-
-This is a deliberate balance between convenience, user control and least privilege. The local process still requires the macOS permissions necessary for permitted access to the Photos library and external drive.
-
-The external archive is independent of the source library: a deletion in the source application is not automatically propagated to the archive, and a deletion in the archive is not automatically reversed.
-
-## 10. Current limitations and further development
-
-- **Monthly lifecycle:** the real-data monthly preview passed; the first complete, closed-month run is pending validation.
-- **Capture-date scope:** late imports or revisions of content from a month already recorded as complete require a separate historical reconciliation.
-- **Curated deletion policy:** the workflow does not automatically restore missing previously archived files. Such files need manual review or explicit restoration.
-- **History coverage:** the initial ledger covers the reconciled files and subsequent monthly runs, not every pre-existing historical archive file.
-- **Disaster recovery:** the external drive and its database snapshot are not a substitute for an independent second physical copy of the media archive.
-- **Portability:** the original personal implementation uses a configured workspace, archive volume and Photos library path. Before public code release, these must be externalised into a generic configuration file.
-- **Quality assurance:** a reusable test suite with generated sample files, broader failure-injection tests and documented macOS permission setup would improve maintainability.
-
-## 11. Prospective public repository
-
-A future public implementation should separate portable source code from local configuration and generated output.
-
-```text
-local-photo-archive/
-├── README.md
-├── src/
-├── tests/
-├── examples/
-│   └── config.example.json
-├── requirements.txt
-├── .gitignore
-└── LICENSE
+```sh
+cp examples/config.example.json config.json
 ```
 
-Only publish sanitised scripts, example configuration and synthetic test data. Keep actual media, personal paths, local volume identifiers, SQLite databases, CSV/JSON reports, logs, staging folders, and machine-specific settings outside the repository. Review the full Git history for sensitive information before making a repository public.
+Edit your own ignored `config.json`: enter the path of a separate local workspace, your test archive drive and folder, your Photos library path, the first month you intend to archive, and the volume UUID. The example uses an invalid placeholder UUID deliberately; it will refuse to run until configured. On macOS, inspect the test drive's identity locally:
 
-## 12. Skills demonstrated
+```sh
+diskutil info "/Volumes/EXAMPLE_PHOTO_DRIVE"
+```
 
-- Python workflow automation and safe filesystem operations
-- Data ingestion, validation and reconciliation
-- Content-based deduplication and integrity verification
-- Relational database design and persistent processing state
-- Idempotent and recoverable batch processing
-- Audit trails and operational reporting
-- Practical privacy and security trade-off analysis
-- Incremental delivery, testing and real-world troubleshooting
+Use the **Volume UUID**, not the disk/partition UUID. Keep it private. Do not edit the checked-in example with personal settings.
 
-## External dependency
+Run the suite before trying the CLI:
 
-- [OSXPhotos](https://github.com/RhetTbull/osxphotos): open-source Python tooling for working with Apple Photos libraries.
+```sh
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
 
----
+Initialise a **new portable test ledger**, then check the selected month without copying:
 
-This is a personal project, independent of any employer or institution. The example paths and names are illustrative; no photographic content, private database or individual machine identifier is included in this report.
+```sh
+PYTHONPATH=src python3 -m photo_archive --config config.json init
+PYTHONPATH=src python3 -m photo_archive --config config.json preview --month 2026-01
+PYTHONPATH=src python3 -m photo_archive --config config.json status
+```
+
+Inspect the generated `plan.csv` in the configured workspace. When satisfied with your isolated test and the set of pending months, run:
+
+```sh
+PYTHONPATH=src python3 -m photo_archive --config config.json run
+```
+
+The `run` command processes **all** outstanding completed months from `start_month`, not only the previewed month. It does not import or alter personal implementation scripts. It creates a new, distinct history and saves unique snapshots in `PhotoArchive_Portable_Metadata` on the test drive. The commands require sufficient free staging and archive space.
+
+A known SHA-256 hash may be explicitly excluded without deleting any media:
+
+```sh
+PYTHONPATH=src python3 -m photo_archive --config config.json exclude SHA256_FROM_PLAN
+```
+
+Replace the placeholder with a real lowercase hexadecimal checksum from a reviewed local plan; never publish personal checksums.
+
+### Staging and recovery
+
+Every preview and run exports to a fresh local batch directory. Preview does not change archive media, history or completion records. The portable implementation intentionally **retains staging**, even after success. This is a conservative departure from the personal version's automatic move-to-Trash behaviour. After reviewing a successful batch's `VERIFIED.txt`, `plan.csv` and external database snapshot, manually move only that batch's `export/` folder to Trash when appropriate. Keep reports and the database. Preview staging can be removed manually after inspection; it is not evidence of a completed backup.
+
+If a run fails, keep staging and review its plan and archive. Previously verified copies are recorded individually. A later run recognises them and does not overwrite existing files. A write failure can leave a newly created partial file; the tool deliberately does not delete it. Review partial files manually before retrying. If a snapshot fails after a month closes locally, a later run can generate a new snapshot; the prior staging remains for review. If the local ledger is missing, restore a verified compatible snapshot rather than initialising a new history.
+
+Restore media from backups manually. This archive is not a two-way synchronisation system.
+
+## Verification and coverage
+
+The independently runnable test suite creates artificial byte strings only. It passed 17 tests with Python 3.12.16 on Linux, covering calendar boundaries, exact duplicate detection, same-size nonduplicates, same-name collisions, verified exclusive copies, staged duplicates, known missing and excluded files, changed-source refusal, interrupted-run resume, SQLite snapshot verification, path safety, ledger identity, wrong-device refusal and export-summary parsing. The CLI help command also ran successfully.
+
+Not validated by these tests: actual Apple Photos export on macOS, permissions, real-volume UUID discovery, storage disconnects during writes, OS/filesystem durability under power failure, sustained large-video performance or complete disaster recovery. The original implementation's real-data results do not establish that the portable code is ready for production.
+
+## Design limits
+
+- Byte-level deduplication does not recognise visually similar images. Edited versions and different-format encodings may be separate files.
+- Late imports and changes to previously completed capture months need a separate reconciliation.
+- Historical files not encountered through reconciliation lack ledger coverage. Missing hashes are checked when encountered in staged content; this prototype does not independently audit every historical location.
+- The prototype retains one fresh export per attempt until manually removed, and indexes the archive for every processed month. This trades disk space and scanning time for simple recoverability.
+- A database snapshot stored on the same external drive does not protect against loss of that drive. Maintain a separate media backup.
+- The independently developed portable schema is incompatible with the private personal ledger. No migration utility is included.
+- Concurrent external changes to the archive during a run are unsupported. Avoid editing the archive or disconnecting the drive until the workflow ends.
+
+## Privacy and publication
+
+The repository includes only source code, generic configuration, synthetic tests and the anonymised case study. Keep your actual configuration, volume UUIDs, database, exports, photographs, checksums and operational logs offline. Review files and Git history before making the repository public; the ignore rules are a safeguard, not a substitute for review.
+
+External dependency: [OSXPhotos](https://github.com/RhetTbull/osxphotos).
+
+Publication is for project review. A licence has not yet been selected for this repository.
