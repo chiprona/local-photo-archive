@@ -1,0 +1,9 @@
+{
+  "workspace": "~/PhotoArchive_Portable_Workspace",
+  "photos_library": "~/Pictures/Photos Library.photoslibrary",
+  "archive_mount": "/Volumes/EXAMPLE_PHOTO_DRIVE",
+  "archive_folder": "Photos",
+  "archive_volume_uuid": "REPLACE_WITH_VOLUME_UUID",
+  "start_month": "2026-01",
+  "osxphotos": "osxphotos"
+}
