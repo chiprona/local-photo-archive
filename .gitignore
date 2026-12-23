@@ -1,0 +1,32 @@
+# Private configuration
+config.json
+config.local*.json
+.env*
+
+# Databases and reports
+*.sqlite*
+*.db*
+*.csv
+*.log
+
+# Personal archive and workspace
+/Photos/
+/Archive/
+/batches/
+/workspace/
+/MonthlyStaging/
+/Reports/
+/Database/
+Export/
+*.photoslibrary/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+
+# macOS
+.DS_Store
