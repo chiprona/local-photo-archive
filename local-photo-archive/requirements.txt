@@ -1,4 +1,0 @@
-# Application logic uses only the Python standard library (Python >= 3.9).
-# External macOS CLI (install separately, not via this requirements file):
-# uv tool install osxphotos==0.78.3
-# The personal implementation used this OSXPhotos version successfully.
