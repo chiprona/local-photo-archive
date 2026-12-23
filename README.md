@@ -1,4 +1,5 @@
 # Local Photo Archive
+![Python Tests](https://github.com/chiprona/local-photo-archive/actions/workflows/tests.yml/badge.svg)
 
 **Privacy-conscious photo archiving with Python, SQLite and SHA-256 integrity verification.**
 
