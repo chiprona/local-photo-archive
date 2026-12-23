@@ -159,4 +159,5 @@ The repository includes only source code, generic configuration, synthetic tests
 
 External dependency: [OSXPhotos](https://github.com/RhetTbull/osxphotos).
 
-Publication is for project review. A licence has not yet been selected for this repository.
+This project is licensed under the MIT License.
+See [LICENSE](LICENSE) for details.
